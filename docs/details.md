@@ -153,9 +153,7 @@ times under it.
   PowerShell, and the window stays open after `claude` exits. Claude Code's
   session markers (`CLAUDECODE`, `CLAUDE_CODE_*`, ...) are dropped from its
   environment, so it starts as a normal session even if the overlay was
-  launched from inside one; any `CLAUDE*` you set in Windows is kept. In ghost mode
-  only the drawn parts catch the drop; the see-through parts let it fall to
-  whatever is behind.
+  launched from inside one; any `CLAUDE*` you set in Windows is kept.
 - Or right-click -> **Start Claude in** (Windows): the ten folders you most
   recently ran Claude Code in, newest first, plus *Choose folder...*. The list
   comes from the `cwd` of the newest transcript in each `~/.claude/projects`
@@ -229,8 +227,10 @@ Three things to know:
 - **Windows only.** It works by making the colour `#010203` transparent with
   `-transparentcolor`, which Tk only supports on Windows. Elsewhere you get the
   normal dark panel, and the settings window tells you why.
-- **Clicks go through the empty parts.** Grab the figure or the text to drag it.
-  Clicks on empty space land on whatever is underneath.
+- **The empty parts still belong to the widget.** Windows would pass clicks on
+  them to whatever is underneath, so a second window at 1% opacity sits right
+  behind the widget and catches them. You can right-click, drag or drop a folder
+  anywhere inside the widget's rectangle.
 - **Text has a faint dark edge.** That transparency is all-or-nothing per pixel,
   so the smoothed edges of letters, blended against the key colour, stay behind
   as a thin fringe. You can see it in the ghost screenshots. It comes with the

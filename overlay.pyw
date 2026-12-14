@@ -82,6 +82,7 @@ class Overlay:
         self._settings = None
         self._prompts = None
         self._apply_job = None
+        self._catcher = None      # ghost mode's click surface, see _sync_catcher
 
         self.root = tk.Tk()
         self.root.title("Claude usage")
@@ -99,6 +100,8 @@ class Overlay:
         self._tip_text = ""
         self.root.bind("<Enter>", self._tip_enter, add="+")
         self.root.bind("<Leave>", self._tip_leave, add="+")
+        self.root.bind("<Configure>", self._on_configure, add="+")
+        self._bind_mouse(self.root)
 
         self._build_menu()
         self._apply_alpha()
@@ -115,6 +118,7 @@ class Overlay:
         self.root.after(POLL_MS, self._tick)
         # Drop a folder on the widget to start Claude Code there (Windows).
         drop.enable(self.root, self.on_drop)
+        self._sync_catcher()
 
     # ---------- appearance helpers ----------
 
@@ -197,6 +201,72 @@ class Overlay:
         except Exception:
             pass
 
+    # ---------- ghost mode's click surface ----------
+
+    def _sync_catcher(self):
+        """Make the whole widget clickable in ghost mode, not just its pixels.
+
+        Windows sends clicks on chroma-keyed pixels to whatever is behind the
+        window, which leaves only the letters and lines to hit. So a second
+        window sits right behind the widget, too faint to see but not fully
+        transparent, and takes the clicks (and folder drops) that fall through.
+        """
+        try:
+            if not (self.ghost and self._ghost_ok):
+                if self._catcher is not None:
+                    self._catcher.withdraw()
+                return
+            if self._catcher is None:
+                win = tk.Toplevel(self.root, bg="#000000")
+                win.overrideredirect(True)
+                win.attributes("-alpha", 0.01)  # 0 would let clicks through again
+                win.attributes("-topmost", True)
+                self._bind_mouse(win)
+                win.bind("<Button-1>", self._catcher_press)
+                win.bind("<Double-Button-1>", self._catcher_double)
+                win.bind("<Enter>", self._tip_enter)
+                win.bind("<Leave>", self._tip_leave)
+                self._catcher = win
+                self._place_catcher()
+                drop.enable(win, self.on_drop)
+            else:
+                self._place_catcher()
+                self._catcher.deiconify()
+            self._catcher.lower(self.root)
+        except tk.TclError:
+            pass
+
+    def _place_catcher(self):
+        self._catcher.geometry("%dx%d+%d+%d" % (
+            self.root.winfo_width(), self.root.winfo_height(),
+            self.root.winfo_x(), self.root.winfo_y()))
+
+    def _on_configure(self, event):
+        # Also fires for every child widget; only the window itself matters.
+        if event.widget is self.root and self._catcher is not None:
+            try:
+                self._place_catcher()
+            except tk.TclError:
+                pass
+
+    def _on_arrow(self, event):
+        """Is the pointer on the fold arrow? Its gaps fall through as well."""
+        w = self.lbl_fold
+        return (0 <= event.x_root - w.winfo_rootx() < w.winfo_width()
+                and 0 <= event.y_root - w.winfo_rooty() < w.winfo_height())
+
+    def _catcher_press(self, event):
+        # A click can raise the catcher; keep it behind the widget.
+        self._catcher.lower(self.root)
+        if self._on_arrow(event):
+            return self.on_fold(event)
+        self.on_press(event)
+
+    def _catcher_double(self, event):
+        if self._on_arrow(event):
+            return self.on_fold(event)
+        self.on_double(event)
+
     # ---------- layout ----------
 
     def _build_content(self):
@@ -264,19 +334,8 @@ class Overlay:
                                 font=(FONT, self._f(8)), justify="left")
         self._run_shown = False
 
-        self._bind_events()
+        self._bind_fold()
         self._last_key = None  # force a redraw into the new widgets
-
-    def _all_widgets(self):
-        out = [self.root]
-
-        def walk(w):
-            out.append(w)
-            for c in w.winfo_children():
-                walk(c)
-
-        walk(self.frame)
-        return out
 
     def _build_menu(self):
         self.menu = tk.Menu(self.root, tearoff=0)
@@ -317,15 +376,19 @@ class Overlay:
         self.menu.add_separator()
         self.menu.add_command(label="Quit", command=self.quit)
 
-    def _bind_events(self):
-        for w in self._all_widgets():
-            w.bind("<Button-1>", self.on_press)
-            w.bind("<B1-Motion>", self.on_drag)
-            w.bind("<ButtonRelease-1>", self.on_release)
-            w.bind("<Double-Button-1>", self.on_double)
-            # Button-3 is right-click everywhere; Button-2 is right-click on some Macs.
-            w.bind("<Button-3>", self.on_menu)
-            w.bind("<Button-2>", self.on_menu)
+    def _bind_mouse(self, window):
+        """Bind a top-level window only, never its children as well: Tk passes
+        a child's events on to its toplevel's bindings, so binding both ran
+        every handler twice -- and the menu came straight back after a pick."""
+        window.bind("<Button-1>", self.on_press)
+        window.bind("<B1-Motion>", self.on_drag)
+        window.bind("<ButtonRelease-1>", self.on_release)
+        window.bind("<Double-Button-1>", self.on_double)
+        # Button-3 is right-click everywhere; Button-2 is right-click on some Macs.
+        window.bind("<Button-3>", self.on_menu)
+        window.bind("<Button-2>", self.on_menu)
+
+    def _bind_fold(self):
         # The arrow is a button, not a drag handle. A quick second click
         # arrives as <Double-Button-1>, so that folds too instead of opening
         # the usage page.
@@ -635,6 +698,7 @@ class Overlay:
         self._build_content()
         self.refresh()
         self._reclamp()
+        self._sync_catcher()
 
     def set_scale(self, value):
         self.scale = core.set_scale(value)
